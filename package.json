@@ -1,0 +1,35 @@
+{
+  "name": "folder-opener",
+  "version": "1.0.0",
+  "description": "文件夹快捷跳转工具",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable",
+    "convert-icon": "node convert-icon.js"
+  },
+  "author": "肖",
+  "build": {
+    "win": {
+      "target": "portable",
+      "icon": "icon.png"
+    },
+    "portable": {
+      "artifactName": "文件夹跳转工具.exe"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "icon.png",
+      "tray-icon.png",
+      "tray-icon@2x.png",
+      "node_modules/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.8.1",
+    "sharp": "^0.34.5"
+  }
+}

@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folder Opener</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #f5f5f7; --card: #ffffff; --card-hover: #f0f0f2;
+    --accent: #0071e3; --accent-hover: #0077ed;
+    --text: #1d1d1f; --text-secondary: #86868b;
+    --border: #d2d2d7; --danger: #ff3b30;
+    --green: #34c759; --yellow: #ffcc00;
+    --radius: 10px; --titlebar-h: 38px;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh;
+    display: flex; flex-direction: column; overflow: hidden;
+    -webkit-app-region: no-drag; user-select: none;
+  }
+
+  /* ── Titlebar ── */
+  .titlebar {
+    height: var(--titlebar-h); display: flex; align-items: center;
+    padding: 0 12px; background: #e8e8ed; -webkit-app-region: drag;
+    flex-shrink: 0; gap: 8px; border-bottom: 1px solid #c6c6c8;
+  }
+  .titlebar-btns { display: flex; gap: 8px; -webkit-app-region: no-drag; }
+  .titlebar-btn {
+    width: 13px; height: 13px; border-radius: 50%; border: none;
+    cursor: pointer; position: relative; outline: none;
+    transition: filter .15s;
+  }
+  .titlebar-btn:hover { filter: brightness(0.85); }
+  .titlebar-btn.close { background: var(--danger); }
+  .titlebar-btn.minimize { background: var(--yellow); }
+  .titlebar-title {
+    flex: 1; text-align: center; font-size: 12px;
+    color: var(--text-secondary); font-weight: 500; letter-spacing: .3px;
+  }
+
+  /* ── Input Area ── */
+  .input-area {
+    padding: 16px 16px 0; flex-shrink: 0;
+  }
+  .input-row {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .input-row input {
+    flex: 1; height: 40px; padding: 0 14px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); color: var(--text);
+    font-size: 13px; outline: none; transition: border-color .2s;
+  }
+  .input-row input:focus { border-color: var(--accent); }
+  .input-row input::placeholder { color: #aeaeb2; }
+  .btn {
+    height: 40px; padding: 0 14px; border: none;
+    border-radius: var(--radius); cursor: pointer;
+    font-size: 13px; font-weight: 500;
+    transition: background .15s, transform .1s;
+    -webkit-app-region: no-drag; white-space: nowrap;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn svg { width: 16px; height: 16px; }
+  .btn-paste {
+    background: var(--card); color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+  .btn-paste:hover { background: #e8e8ed; color: var(--text); }
+  .btn-add {
+    background: var(--accent); color: #fff;
+  }
+  .btn-add:hover { background: var(--accent-hover); }
+  .input-hint {
+    font-size: 11px; color: #aeaeb2; margin-top: 6px; padding-left: 2px;
+  }
+
+  /* ── Folder List ── */
+  .folder-list {
+    flex: 1; overflow-y: auto; padding: 12px 16px 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .folder-list::-webkit-scrollbar { width: 6px; }
+  .folder-list::-webkit-scrollbar-track { background: transparent; }
+  .folder-list::-webkit-scrollbar-thumb {
+    background: #c6c6c8; border-radius: 3px;
+  }
+
+  /* ── Card ── */
+  .card {
+    background: var(--card); border-radius: var(--radius);
+    padding: 14px 16px; cursor: pointer;
+    border: 1px solid var(--border);
+    transition: background .15s, border-color .15s, transform .15s, opacity .2s, box-shadow .15s;
+    position: relative; display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  }
+  .card:hover {
+    background: var(--card-hover); border-color: #b0b0b5;
+    box-shadow: 0 2px 8px rgba(0,0,0,.1);
+  }
+  .card.drag-over {
+    border-color: var(--accent); transform: scale(1.02);
+    box-shadow: 0 0 0 2px rgba(0,113,227,.25);
+  }
+  .card.dragging { opacity: .4; }
+  .card-icon {
+    width: 38px; height: 38px; border-radius: 8px;
+    background: rgba(0,113,227,.1); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card-icon svg { width: 20px; height: 20px; color: var(--accent); }
+  .card-info { flex: 1; min-width: 0; }
+  .card-name {
+    font-size: 14px; font-weight: 600; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .card-path {
+    font-size: 11px; color: var(--text-secondary); margin-top: 2px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .card-actions {
+    display: flex; gap: 4px; opacity: 0;
+    transition: opacity .15s; flex-shrink: 0;
+  }
+  .card:hover .card-actions { opacity: 1; }
+  .card-action {
+    width: 30px; height: 30px; border: none; border-radius: 6px;
+    background: transparent; color: var(--text-secondary);
+    cursor: pointer; display: flex; align-items: center;
+    justify-content: center; transition: all .15s;
+  }
+  .card-action svg { width: 16px; height: 16px; }
+  .card-action:hover { background: #e8e8ed; color: var(--text); }
+  .card-action.delete:hover { background: rgba(255,59,48,.1); color: var(--danger); }
+
+  /* ── Empty State ── */
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: var(--text-secondary); gap: 10px; padding: 40px;
+  }
+  .empty-icon { opacity: .4; }
+  .empty-icon svg { width: 48px; height: 48px; }
+  .empty-text { font-size: 14px; text-align: center; line-height: 1.6; }
+
+  /* ── Toast ── */
+  .toast-container {
+    position: fixed; top: calc(var(--titlebar-h) + 8px);
+    left: 50%; transform: translateX(-50%);
+    z-index: 999; display: flex; flex-direction: column;
+    align-items: center; gap: 6px; pointer-events: none;
+  }
+  .toast {
+    padding: 8px 18px; border-radius: 20px;
+    font-size: 12px; font-weight: 500;
+    color: #fff; pointer-events: auto;
+    animation: toast-in .3s ease, toast-out .3s ease 2s forwards;
+    box-shadow: 0 4px 16px rgba(0,0,0,.15);
+  }
+  .toast.success { background: var(--green); }
+  .toast.error { background: var(--danger); }
+  .toast.info { background: var(--accent); }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-10px) scale(.9); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes toast-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(-10px) scale(.9); }
+  }
+
+  /* ── Drag Ghost ── */
+  .drag-ghost {
+    position: fixed; pointer-events: none; z-index: 1000;
+    background: var(--card); border: 1px solid var(--accent);
+    border-radius: var(--radius); padding: 10px 16px;
+    font-size: 13px; color: var(--text);
+    box-shadow: 0 8px 24px rgba(0,0,0,.15);
+    opacity: .9;
+  }
+</style>
+</head>
+<body>
+
+<!-- Titlebar -->
+<div class="titlebar">
+  <div class="titlebar-btns">
+    <button class="titlebar-btn minimize" id="btnMin" title="最小化"></button>
+    <button class="titlebar-btn close" id="btnClose" title="关闭"></button>
+  </div>
+  <div class="titlebar-title">文件夹跳转</div>
+</div>
+
+<!-- Input -->
+<div class="input-area">
+  <div class="input-row">
+    <input type="text" id="pathInput" placeholder="输入文件夹路径，如 C:\Users\Documents">
+    <button class="btn btn-paste" id="btnPaste">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+      </svg>
+      粘贴
+    </button>
+    <button class="btn btn-add" id="btnAdd">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      添加
+    </button>
+  </div>
+  <div class="input-hint">Enter 添加 · 从资源管理器地址栏复制路径粘贴</div>
+</div>
+
+<!-- Folder List -->
+<div class="folder-list" id="folderList"></div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const api = window.api;
+  let folders = [];
+
+  /* ── SVG Icons ── */
+  const ICONS = {
+    folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+    </svg>`,
+    copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </svg>`,
+    close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+    </svg>`,
+    empty: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+      <line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>
+    </svg>`
+  };
+
+  /* ── Toast ── */
+  function toast(msg, type = 'info') {
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = msg;
+    $('#toastContainer').appendChild(el);
+    setTimeout(() => el.remove(), 2500);
+  }
+
+  /* ── Path helpers ── */
+  function folderName(p) {
+    const clean = p.replace(/[\\\/]+$/, '');
+    const parts = clean.split(/[\\\/]/);
+    return parts[parts.length - 1] || clean;
+  }
+
+  /* ── Render ── */
+  function render() {
+    const list = $('#folderList');
+    if (!folders.length) {
+      list.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">${ICONS.empty}</div>
+          <div class="empty-text">还没有保存的文件夹<br>输入路径后点击「添加」开始</div>
+        </div>`;
+      return;
+    }
+    list.innerHTML = folders.map((f, i) => `
+      <div class="card" data-idx="${i}" draggable="true">
+        <div class="card-icon">${ICONS.folder}</div>
+        <div class="card-info">
+          <div class="card-name">${esc(f.name || folderName(f.path))}</div>
+          <div class="card-path">${esc(f.path)}</div>
+        </div>
+        <div class="card-actions">
+          <button class="card-action copy" data-idx="${i}" title="复制路径">${ICONS.copy}</button>
+          <button class="card-action delete" data-idx="${i}" title="删除">${ICONS.close}</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function esc(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  /* ── Persistence ── */
+  async function load() {
+    try { folders = (await api.loadFolders()) || []; }
+    catch { folders = []; }
+    render();
+  }
+
+  async function save() {
+    await api.saveFolders(folders);
+  }
+
+  /* ── Add folder ── */
+  async function addFolder(rawPath) {
+    const p = rawPath.trim().replace(/"/g, '');
+    if (!p) return toast('路径不能为空', 'error');
+
+    // Check duplicate
+    if (folders.some(f => f.path.toLowerCase() === p.toLowerCase())) {
+      toast('该路径已存在', 'error');
+      return;
+    }
+
+    // Check existence
+    const exists = await api.checkExists(p);
+    if (!exists) return toast('路径不存在，请检查', 'error');
+
+    folders.push({ name: folderName(p), path: p });
+    await save();
+    render();
+    toast('已添加 ' + folderName(p), 'success');
+    $('#pathInput').value = '';
+    // Scroll to bottom
+    const list = $('#folderList');
+    requestAnimationFrame(() => list.scrollTop = list.scrollHeight);
+  }
+
+  /* ── Event: Add ── */
+  $('#btnAdd').addEventListener('click', () => addFolder($('#pathInput').value));
+  $('#pathInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addFolder($('#pathInput').value);
+  });
+
+  /* ── Event: Paste ── */
+  $('#btnPaste').addEventListener('click', async () => {
+    const text = await api.getClipboard();
+    if (text) {
+      $('#pathInput').value = text;
+      $('#pathInput').focus();
+      toast('已粘贴', 'info');
+    } else {
+      toast('剪贴板为空', 'error');
+    }
+  });
+
+  /* ── Event: Window controls ── */
+  $('#btnMin').addEventListener('click', () => api.minimize());
+  $('#btnClose').addEventListener('click', () => api.close());
+
+  /* ── Event: Card click / actions ── */
+  $('#folderList').addEventListener('click', async e => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+
+    // Action buttons
+    const action = e.target.closest('.card-action');
+    if (action) {
+      e.stopPropagation();
+      const idx = +action.dataset.idx;
+      if (action.classList.contains('copy')) {
+        try {
+          await navigator.clipboard.writeText(folders[idx].path);
+          toast('路径已复制', 'success');
+        } catch {
+          toast('复制失败', 'error');
+        }
+      } else if (action.classList.contains('delete')) {
+        const name = folders[idx].name || folderName(folders[idx].path);
+        folders.splice(idx, 1);
+        await save();
+        render();
+        toast('已删除 ' + name, 'info');
+      }
+      return;
+    }
+
+    // Card click → open
+    const idx = +card.dataset.idx;
+    const result = await api.openFolder(folders[idx].path);
+    if (result !== true) {
+      toast('打开失败: ' + (result || '未知错误'), 'error');
+    }
+  });
+
+  /* ── Drag & Drop ── */
+  let dragIdx = -1;
+  let ghost = null;
+
+  $('#folderList').addEventListener('dragstart', e => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+    dragIdx = +card.dataset.idx;
+    card.classList.add('dragging');
+
+    // Custom ghost
+    ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.textContent = folderName(folders[dragIdx].path);
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 0, 0);
+    e.dataTransfer.effectAllowed = 'move';
+  });
+
+  document.addEventListener('dragover', e => {
+    e.preventDefault();
+    if (ghost) {
+      ghost.style.left = e.clientX + 10 + 'px';
+      ghost.style.top = e.clientY + 10 + 'px';
+    }
+
+    // Highlight drop target
+    const card = e.target.closest('.card');
+    document.querySelectorAll('.card.drag-over').forEach(c => c.classList.remove('drag-over'));
+    if (card && +card.dataset.idx !== dragIdx) {
+      card.classList.add('drag-over');
+    }
+  });
+
+  document.addEventListener('drop', async e => {
+    e.preventDefault();
+    document.querySelectorAll('.card.drag-over').forEach(c => c.classList.remove('drag-over'));
+    document.querySelectorAll('.card.dragging').forEach(c => c.classList.remove('dragging'));
+    if (ghost) { ghost.remove(); ghost = null; }
+
+    const card = e.target.closest('.card');
+    if (!card || dragIdx < 0) return;
+    const dropIdx = +card.dataset.idx;
+    if (dropIdx === dragIdx) return;
+
+    const [moved] = folders.splice(dragIdx, 1);
+    folders.splice(dropIdx, 0, moved);
+    dragIdx = -1;
+    await save();
+    render();
+  });
+
+  document.addEventListener('dragend', () => {
+    document.querySelectorAll('.card.drag-over').forEach(c => c.classList.remove('drag-over'));
+    document.querySelectorAll('.card.dragging').forEach(c => c.classList.remove('dragging'));
+    if (ghost) { ghost.remove(); ghost = null; }
+    dragIdx = -1;
+  });
+
+  /* ── Tray: add from clipboard ── */
+  api.onAddFromClipboard(text => {
+    if (text) {
+      addFolder(text);
+      toast('从托盘添加: ' + folderName(text), 'success');
+    }
+  });
+
+  /* ── Init ── */
+  load();
+})();
+</script>
+</body>
+</html>
